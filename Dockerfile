@@ -1,5 +1,5 @@
 # Build stage
-FROM node:18-alpine AS build
+FROM node:20-alpine AS build
 
 WORKDIR /app
 
@@ -14,7 +14,12 @@ COPY . .
 
 # Build the application with API URL for Docker
 ARG VITE_API_URL=/api
+# Environnement et version injectés par la pipeline CI/CD (dev ou production)
+ARG APP_ENV=development
+ARG APP_VERSION=local
 ENV VITE_API_URL=$VITE_API_URL
+ENV VITE_APP_ENV=$APP_ENV
+ENV VITE_APP_VERSION=$APP_VERSION
 RUN npm run build
 
 # Production stage

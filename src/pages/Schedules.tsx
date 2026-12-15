@@ -14,7 +14,7 @@ import { BackupSchedule } from '../types';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import AddScheduleModal from '../components/AddScheduleModal';
-import { api } from '../services/api';
+import { api, getErrorMessage } from '../services/api';
 
 const cronToHuman = (cron: string | undefined): string => {
   if (!cron || typeof cron !== 'string') {
@@ -57,7 +57,7 @@ export default function Schedules() {
     try {
       setLoading(true);
       const data = await api.schedules.getAll();
-      const formattedData: BackupSchedule[] = data.map((schedule: any) => ({
+      const formattedData: BackupSchedule[] = data.map((schedule) => ({
         ...schedule,
         nextRun: schedule.nextRun ? new Date(schedule.nextRun) : undefined,
         lastRun: schedule.lastRun ? new Date(schedule.lastRun) : undefined,
@@ -104,10 +104,9 @@ export default function Schedules() {
       await api.schedules.execute(id);
       alert('Sauvegarde lancée avec succès !');
       await loadSchedules();
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error executing schedule:', error);
-      const errorMessage = error?.message || 'Erreur lors de l\'exécution de la sauvegarde';
-      alert(`Erreur : ${errorMessage}`);
+      alert(`Erreur : ${getErrorMessage(error, "Erreur lors de l'exécution de la sauvegarde")}`);
     }
   };
 

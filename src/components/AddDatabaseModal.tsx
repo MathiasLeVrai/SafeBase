@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { X, Database } from 'lucide-react';
-import { api } from '../services/api';
+import { api, getErrorMessage } from '../services/api';
+import type { DatabaseInput } from '../types';
 
 interface AddDatabaseModalProps {
   onClose: () => void;
@@ -8,7 +9,7 @@ interface AddDatabaseModalProps {
 }
 
 export default function AddDatabaseModal({ onClose, onSuccess }: AddDatabaseModalProps) {
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<DatabaseInput>({
     name: '',
     type: 'mysql',
     host: '',
@@ -45,7 +46,7 @@ export default function AddDatabaseModal({ onClose, onSuccess }: AddDatabaseModa
       onClose();
     } catch (error) {
       console.error('Error creating database:', error);
-      alert('Erreur lors de la création de la base de données');
+      alert(getErrorMessage(error, 'Erreur lors de la création de la base de données'));
     } finally {
       setLoading(false);
     }
@@ -58,7 +59,7 @@ export default function AddDatabaseModal({ onClose, onSuccess }: AddDatabaseModa
     if (name === 'type') {
       setFormData(prev => ({
         ...prev,
-        type: value,
+        type: value as DatabaseInput['type'],
         port: value === 'mysql' ? 3306 : 5432,
       }));
     } else {

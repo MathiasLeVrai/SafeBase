@@ -31,7 +31,7 @@ export default function NotificationPanel({ onClose, onUnreadCountChange }: Noti
   const loadAlerts = async () => {
     try {
       const data = await api.alerts.getAll();
-      const formattedAlerts = data.map((alert: any) => ({
+      const formattedAlerts = data.map((alert) => ({
         ...alert,
         timestamp: new Date(alert.timestamp),
       }));
@@ -49,8 +49,11 @@ export default function NotificationPanel({ onClose, onUnreadCountChange }: Noti
     }
   };
 
+  // Chargement unique à l'ouverture du panneau : le relancer à chaque rendu
+  // du parent (nouvelle référence de onUnreadCountChange) créerait une boucle.
   useEffect(() => {
     loadAlerts();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleMarkAsRead = async (id: string) => {

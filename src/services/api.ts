@@ -1,4 +1,17 @@
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8081/api';
+import type {
+  Alert,
+  Backup,
+  BackupSchedule,
+  Database,
+  DatabaseInput,
+  ScheduleInput,
+  User,
+  Wire,
+} from '../types';
+
+type AuthResponse = { token: string; user: User };
+
+const API_BASE_URL =import.meta.env.VITE_API_URL || 'http://localhost:8081/api';
 
 // Auth Token Management
 export const authToken = {
@@ -6,6 +19,14 @@ export const authToken = {
   set: (token: string) => localStorage.setItem('auth_token', token),
   remove: () => localStorage.removeItem('auth_token'),
 };
+
+/** Message lisible d'une erreur d'API, à afficher à l'utilisateur. */
+export function getErrorMessage(error: unknown, fallback = 'Erreur inconnue'): string {
+  if (error instanceof Error && error.message) {
+    return error.message.replace(/^API Error: /, '');
+  }
+  return fallback;
+}
 
 async function fetchAPI<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const token = authToken.get();
@@ -18,9 +39,11 @@ async function fetchAPI<T>(endpoint: string, options?: RequestInit): Promise<T> 
     headers['Authorization'] = `Bearer ${token}`;
   }
 
+  // `headers` en dernier : sinon un appel qui passe ses propres headers
+  // écraserait le token d'authentification.
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-    headers,
     ...options,
+    headers,
   });
 
   if (!response.ok) {
@@ -30,7 +53,9 @@ async function fetchAPI<T>(endpoint: string, options?: RequestInit): Promise<T> 
       if (errorData.error) {
         errorMessage = errorData.error;
       }
-    } catch {}
+    } catch {
+      // Réponse d'erreur sans JSON : on garde le statusText.
+    }
     throw new Error(`API Error: ${errorMessage}`);
   }
 
@@ -56,18 +81,18 @@ async function fetchAPI<T>(endpoint: string, options?: RequestInit): Promise<T> 
 export const api = {
   auth: {
     register: (data: { email: string; password: string; name: string }) =>
-      fetchAPI<{ token: string; user: any }>('/auth/register', {
+      fetchAPI<AuthResponse>('/auth/register', {
         method: 'POST',
         body: JSON.stringify(data),
       }),
     login: (data: { email: string; password: string }) =>
-      fetchAPI<{ token: string; user: any }>('/auth/login', {
+      fetchAPI<AuthResponse>('/auth/login', {
         method: 'POST',
         body: JSON.stringify(data),
       }),
-    getCurrentUser: () => fetchAPI<any>('/auth/me'),
+    getCurrentUser: () => fetchAPI<User>('/auth/me'),
     updateProfile: (data: { name: string; email: string }) =>
-      fetchAPI<any>('/auth/profile', {
+      fetchAPI<User>('/auth/profile', {
         method: 'PUT',
         body: JSON.stringify(data),
       }),
@@ -82,13 +107,13 @@ export const api = {
   },
 
   databases: {
-    getAll: () => fetchAPI<any[]>('/databases'),
-    getById: (id: string) => fetchAPI<any>(`/databases/${id}`),
-    create: (data: any) => fetchAPI<any>('/databases', {
+    getAll: () => fetchAPI<Wire<Database>[]>('/databases'),
+    getById: (id: string) => fetchAPI<Wire<Database>>(`/databases/${id}`),
+    create: (data: DatabaseInput) => fetchAPI<Wire<Database>>('/databases', {
       method: 'POST',
       body: JSON.stringify(data),
     }),
-    update: (id: string, data: any) => fetchAPI<any>(`/databases/${id}`, {
+    update: (id: string, data: DatabaseInput) => fetchAPI<Wire<Database>>(`/databases/${id}`, {
       method: 'PUT',
       body: JSON.stringify(data),
     }),
@@ -98,20 +123,20 @@ export const api = {
   },
 
   schedules: {
-    getAll: () => fetchAPI<any[]>('/schedules'),
-    getById: (id: string) => fetchAPI<any>(`/schedules/${id}`),
-    create: (data: any) => fetchAPI<any>('/schedules', {
+    getAll: () => fetchAPI<Wire<BackupSchedule>[]>('/schedules'),
+    getById: (id: string) => fetchAPI<Wire<BackupSchedule>>(`/schedules/${id}`),
+    create: (data: ScheduleInput) => fetchAPI<Wire<BackupSchedule>>('/schedules', {
       method: 'POST',
       body: JSON.stringify(data),
     }),
-    update: (id: string, data: any) => fetchAPI<any>(`/schedules/${id}`, {
+    update: (id: string, data: ScheduleInput) => fetchAPI<Wire<BackupSchedule>>(`/schedules/${id}`, {
       method: 'PUT',
       body: JSON.stringify(data),
     }),
     delete: (id: string) => fetchAPI<void>(`/schedules/${id}`, {
       method: 'DELETE',
     }),
-    execute: (id: string) => fetchAPI<any>(`/schedules/${id}/execute`, {
+    execute: (id: string) => fetchAPI<Wire<Backup>>(`/schedules/${id}/execute`, {
       method: 'POST',
     }),
   },
@@ -119,18 +144,18 @@ export const api = {
   backups: {
     getAll: (databaseId?: string) => {
       const params = databaseId ? `?databaseId=${databaseId}` : '';
-      return fetchAPI<any[]>(`/backups${params}`);
+      return fetchAPI<Wire<Backup>[]>(`/backups${params}`);
     },
-    getById: (id: string) => fetchAPI<any>(`/backups/${id}`),
-    createManual: (databaseId: string) => fetchAPI<any>('/backups/manual', {
+    getById: (id: string) => fetchAPI<Wire<Backup>>(`/backups/${id}`),
+    createManual: (databaseId: string) => fetchAPI<Wire<Backup>>('/backups/manual', {
       method: 'POST',
       body: JSON.stringify({ databaseId }),
     }),
   },
 
   alerts: {
-    getAll: () => fetchAPI<any[]>('/alerts'),
-    markAsRead: (id: string) => fetchAPI<any>(`/alerts/${id}/read`, {
+    getAll: () => fetchAPI<Wire<Alert>[]>('/alerts'),
+    markAsRead: (id: string) => fetchAPI<Wire<Alert>>(`/alerts/${id}/read`, {
       method: 'PUT',
     }),
     markAllAsRead: () => fetchAPI<{ message: string }>('/alerts/mark-all-read', {

@@ -101,7 +101,7 @@ npm install
 npm run dev
 ```
 
-Le frontend démarre sur http://localhost:5173
+Le frontend démarre sur http://localhost:3000 (même port que le frontend Docker : ne lance pas les deux en même temps).
 
 ## Fonctionnalités
 
@@ -116,109 +116,73 @@ Le frontend démarre sur http://localhost:5173
 
 ## CI/CD Pipeline
 
-La pipeline GitHub Actions se déclenche automatiquement à chaque push sur main.
+Fichier : [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml)
 
-### Configuration initiale
-
-1. **Créer un webhook Google Chat**
-
-   - Ouvrir Google Chat → Espace → "Gérer les webhooks"
-   - "Ajouter un webhook" → Nom: "SafeBase CI/CD"
-   - Copier l'URL
-
-2. **Ajouter le secret dans GitHub**
-
-   - Repo GitHub → Settings → Secrets and variables → Actions
-   - New repository secret
-   - Nom: `GOOGLE_CHAT_WEBHOOK`
-   - Valeur: URL du webhook
-
-3. **Activer les permissions**
-   - Settings → Actions → General → Workflow permissions
-   - Cocher "Read and write permissions"
-   - Save
-
-### Tester avant de push
-
-```bash
-# Tester le webhook Google Chat
-./scripts/test-google-chat-notification.sh "URL_WEBHOOK"
-
-# Tester les tests backend
-cd backend && go test ./...
-
-# Tester le build frontend
-npm run build
+```
+push sur main ─┐                    ┌─► images DEV  :dev, :dev-<sha>
+               ├─► tests ─► build ──┤
+tag vX.Y.Z ────┘   (front + back)   └─► images PROD :X.Y.Z, :X.Y, :prod, :latest
+                          │
+                          └──────────► notification Google Chat (toujours)
 ```
 
-### Workflow de la pipeline
+### Étapes
 
-Fichier : `.github/workflows/ci-cd.yml`
+| Job | Ce qu'il fait | Bloquant |
+|---|---|---|
+| **Tests frontend** | `npm ci` → ESLint (0 warning) → Vitest → build TypeScript/Vite | oui |
+| **Tests backend** | `gofmt` → `go vet` → `go test -race` | oui |
+| **Build & push** | Construit les images `frontend` et `backend` (en parallèle) et les pousse sur GHCR | lancé seulement si tous les tests passent |
+| **Notification** | Carte Google Chat : statut, commit, auteur, statut de chaque job, images publiées et, en cas d'échec, le job, l'étape et les lignes d'erreur des logs | s'exécute toujours |
 
-**Étapes :**
+### Images Docker et environnements
 
-1. **Tests Frontend** (~3 min)
+| Déclencheur | Environnement | Tags |
+|---|---|---|
+| `git push` sur `main` | développement | `dev`, `dev-<sha>` |
+| `git tag v1.2.0 && git push --tags` | production | `1.2.0`, `1.2`, `prod`, `latest` |
 
-   - Installation dépendances npm
-   - ESLint (warnings autorisés)
-   - Build React
+L'environnement est injecté dans l'image au build (`APP_ENV`, `APP_VERSION`) :
 
-2. **Tests Backend** (~1 min)
-
-   - Installation dépendances Go
-   - go vet (vérification code)
-   - Tests unitaires
-
-3. **Build & Push Docker** (~5-10 min)
-
-   - Build image Frontend
-   - Build image Backend
-   - Push vers GitHub Container Registry (GHCR)
-
-4. **Notification** (~5s)
-   - Message Google Chat avec statut
-   - Infos commit (SHA, auteur, message)
-   - Lien vers les logs
-
-**Durée totale : 10-15 minutes**
-
-Si un test échoue, la pipeline s'arrête immédiatement.
-
-### Utilisation
+- `GET /health` renvoie `{"environment": "production", "version": "1.2.0", ...}` ;
+- l'interface l'affiche sous le logo (`dev · dev-abc1234` ou `prod · 1.2.0`) ;
+- en production, Gin passe en mode `release`.
 
 ```bash
-git add .
-git commit -m "feat: ma modification"
-git push
+docker pull ghcr.io/mathiaslevrai/safebase/backend:dev
+docker pull ghcr.io/mathiaslevrai/safebase/frontend:prod
 ```
 
-La pipeline se lance automatiquement et envoie une notification Google Chat.
+### Configuration initiale (une seule fois)
 
-### Vérifier que ça marche
+1. **Webhook Google Chat** : Google Chat → l'espace → *Applications et intégrations* → *Webhooks* → ajouter, puis copier l'URL.
+2. **Secret GitHub** : *Settings → Secrets and variables → Actions → New repository secret*, nom `GOOGLE_CHAT_WEBHOOK`.
+3. **Permissions** : *Settings → Actions → General → Workflow permissions* → *Read and write permissions*.
 
-Après un push :
+### Lancer les vérifications en local (les mêmes que la pipeline)
 
-1. GitHub → Actions → Voir le workflow en cours
-2. Attendre la notification Google Chat
-3. GitHub → Packages → Vérifier que les images sont là
+```bash
+# Frontend
+npm run lint && npm test && npm run build
+
+# Backend
+cd backend && gofmt -l . && go vet ./... && go test -race ./...
+
+# Aperçu du message Google Chat, sans l'envoyer
+DRY_RUN=1 REPO=MathiasLeVrai/SafeBase RUN_ID=0 RUN_URL=https://github.com SHA=$(git rev-parse HEAD) \
+  RESULT_TEST_FRONTEND=success RESULT_TEST_BACKEND=success RESULT_BUILD=success \
+  bash .github/scripts/notify-google-chat.sh | jq .
+
+# Envoyer un message de test sur le webhook
+./scripts/test-google-chat-notification.sh "URL_DU_WEBHOOK"
+```
 
 ### Problèmes courants
 
-**La pipeline échoue :**
-
-- Aller dans GitHub → Actions → Cliquer sur le workflow
-- Regarder les logs de l'étape qui a échoué
-- Corriger le problème localement et re-push
-
-**Pas de notification Google Chat :**
-
-- Vérifier que le secret `GOOGLE_CHAT_WEBHOOK` est bien configuré
-- Tester le webhook avec le script : `./scripts/test-google-chat-notification.sh`
-
-**Permission denied lors du push Docker :**
-
-- Settings → Actions → General → Workflow permissions
-- Activer "Read and write permissions"
+- **La pipeline échoue** : la notification Google Chat indique le job, l'étape et les lignes d'erreur. Le bouton « Voir les logs » ouvre l'exécution sur GitHub.
+- **Pas de notification** : vérifier le secret `GOOGLE_CHAT_WEBHOOK`. S'il manque ou est invalide, le job *Notification* échoue et l'explique.
+- **`denied` lors du push Docker** : activer *Read and write permissions* (voir plus haut).
+- **Images invisibles** : GitHub → *Packages* → le package → *Package settings* → *Change visibility* → *Public*.
 
 ## Variables d'environnement
 
@@ -228,6 +192,8 @@ Le backend utilise ces variables (définies dans docker-compose.yml) :
 - `DB_PATH` : Chemin de la base SQLite interne
 - `BACKUP_DIR` : Dossier des sauvegardes
 - `JWT_SECRET` : Secret pour les tokens JWT
+- `APP_ENV` : `development` ou `production` (injecté par la pipeline au build de l'image)
+- `APP_VERSION` : version affichée par `/health` et dans l'interface (injectée par la pipeline)
 
 ## Volumes Docker
 
@@ -264,8 +230,11 @@ docker run --rm \
 
 **Impossible de se connecter à une base :**
 
-- Depuis l'interface, utiliser `mysql` ou `postgresql` comme host (pas `localhost`)
-- Depuis la machine, utiliser `localhost`
+SafeBase teste la connexion quand on ajoute ou modifie une base, et affiche la cause en cas d'échec (hôte introuvable, port fermé, accès refusé, base inexistante).
+
+- Depuis l'interface, utiliser `mysql` (port `3306`) ou `postgresql` (port `5432`) comme host, pas `localhost`
+- Pour une base installée sur ta machine (hors Docker), utiliser `host.docker.internal`
+- Depuis la machine, utiliser `localhost` (MySQL `3306`, PostgreSQL `5433`)
 
 **Les sauvegardes échouent :**
 

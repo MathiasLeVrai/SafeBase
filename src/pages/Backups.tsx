@@ -28,7 +28,7 @@ export default function Backups() {
     try {
       setLoading(true);
       const data = await api.backups.getAll();
-      const formattedData: Backup[] = data.map((backup: any) => ({
+      const formattedData: Backup[] = data.map((backup) => ({
         ...backup,
         createdAt: new Date(backup.createdAt),
       }));
@@ -140,7 +140,7 @@ export default function Backups() {
             <label className="text-sm text-gray-600">Statut:</label>
             <select
               value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value as any)}
+              onChange={(e) => setFilterStatus(e.target.value as typeof filterStatus)}
               className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
             >
               <option value="all">Tous</option>
@@ -153,7 +153,7 @@ export default function Backups() {
             <label className="text-sm text-gray-600">Type:</label>
             <select
               value={filterType}
-              onChange={(e) => setFilterType(e.target.value as any)}
+              onChange={(e) => setFilterType(e.target.value as typeof filterType)}
               className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
             >
               <option value="all">Tous</option>

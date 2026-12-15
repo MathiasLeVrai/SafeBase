@@ -13,4 +13,3 @@ func TestDatabaseModel(t *testing.T) {
 		t.Errorf("Expected Name to be 'Test DB', got '%s'", db.Name)
 	}
 }
-

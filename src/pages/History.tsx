@@ -31,7 +31,7 @@ export default function History() {
     try {
       setLoading(true);
       const data = await api.backups.getAll();
-      const formattedData: Backup[] = data.map((backup: any) => ({
+      const formattedData: Backup[] = data.map((backup) => ({
         ...backup,
         createdAt: new Date(backup.createdAt),
       }));

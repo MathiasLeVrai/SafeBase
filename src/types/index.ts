@@ -30,7 +30,7 @@ export interface BackupSchedule {
   databaseName: string;
   cronExpression: string;
   enabled: boolean;
-  nextRun: Date;
+  nextRun?: Date;
   lastRun?: Date;
 }
 
@@ -53,3 +53,39 @@ export interface DashboardStats {
   recentAlerts: Alert[];
 }
 
+
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  createdAt: string;
+}
+
+/**
+ * Forme « brute » renvoyée par l'API en JSON : les dates arrivent en chaînes
+ * ISO (ou null) et sont converties en Date dans les pages.
+ */
+export type Wire<T> = {
+  [K in keyof T]: T[K] extends Date
+    ? string
+    : T[K] extends Date | undefined
+      ? string | null | undefined
+      : T[K];
+};
+
+/** Données envoyées pour créer ou modifier une base. */
+export interface DatabaseInput {
+  name: string;
+  type: 'mysql' | 'postgresql';
+  host: string;
+  port: number;
+  username: string;
+  password: string;
+  database: string;
+}
+
+export interface ScheduleInput {
+  databaseId: string;
+  cronExpression: string;
+  enabled: boolean;
+}

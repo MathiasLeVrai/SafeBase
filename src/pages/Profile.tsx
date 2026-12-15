@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
 import { User, Mail, Calendar, Lock, Save, AlertCircle, CheckCircle } from 'lucide-react';
-import { api } from '../services/api';
+import { api, getErrorMessage } from '../services/api';
+import type { User as UserData } from '../types';
 
 export default function Profile() {
-  const [user, setUser] = useState<any>(null);
+  const [user, setUser] = useState<UserData | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'profile' | 'password'>('profile');
 
@@ -36,7 +37,7 @@ export default function Profile() {
         name: userData.name,
         email: userData.email,
       });
-    } catch (error: any) {
+    } catch (error) {
       console.error('Failed to load user:', error);
     } finally {
       setLoading(false);
@@ -54,8 +55,8 @@ export default function Profile() {
       setUser(updatedUser);
       setProfileSuccess('Profile updated successfully!');
       setTimeout(() => setProfileSuccess(''), 3000);
-    } catch (error: any) {
-      setProfileError(error.message || 'Failed to update profile');
+    } catch (error) {
+      setProfileError(getErrorMessage(error, 'Failed to update profile'));
     } finally {
       setProfileLoading(false);
     }
@@ -90,8 +91,8 @@ export default function Profile() {
         confirmPassword: '',
       });
       setTimeout(() => setPasswordSuccess(''), 3000);
-    } catch (error: any) {
-      setPasswordError(error.message || 'Erreur lors de la modification du mot de passe');
+    } catch (error) {
+      setPasswordError(getErrorMessage(error, 'Erreur lors de la modification du mot de passe'));
     } finally {
       setPasswordLoading(false);
     }
@@ -128,7 +129,7 @@ export default function Profile() {
             <div className="flex items-center gap-2 mt-2 text-sm text-blue-100">
               <Calendar size={16} />
               <span>
-                Member since {new Date(user?.createdAt).toLocaleDateString('en-US', { 
+                Member since {new Date(user?.createdAt ?? Date.now()).toLocaleDateString('en-US', { 
                   month: 'long', 
                   year: 'numeric' 
                 })}

@@ -13,7 +13,7 @@ import { Database } from '../types';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import AddDatabaseModal from '../components/AddDatabaseModal';
-import { api } from '../services/api';
+import { api, getErrorMessage } from '../services/api';
 
 export default function Databases() {
   const [databases, setDatabases] = useState<Database[]>([]);
@@ -51,7 +51,7 @@ export default function Databases() {
     try {
       setLoading(true);
       const data = await api.databases.getAll();
-      const formattedData: Database[] = data.map((db: any) => ({
+      const formattedData: Database[] = data.map((db) => ({
         ...db,
         lastBackup: db.lastBackup ? new Date(db.lastBackup) : undefined,
         createdAt: new Date(db.createdAt),
@@ -84,7 +84,8 @@ export default function Databases() {
       await loadDatabases();
     } catch (error) {
       console.error('Error creating backup:', error);
-      alert('Erreur lors de la sauvegarde');
+      alert(`Erreur lors de la sauvegarde : ${getErrorMessage(error)}`);
+      await loadDatabases(); // le statut de la base est passé à « error »
     }
   };
 

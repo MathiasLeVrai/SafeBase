@@ -14,32 +14,32 @@ type User struct {
 }
 
 type Database struct {
-	ID          string    `gorm:"primaryKey" json:"id"`
-	Name        string    `gorm:"not null" json:"name"`
-	Type        string    `gorm:"not null" json:"type"`
-	Host        string    `gorm:"not null" json:"host"`
-	Port        int       `gorm:"not null" json:"port"`
-	Username    string    `gorm:"not null" json:"username"`
-	Password    string    `gorm:"not null" json:"password"`
-	Database    string    `gorm:"not null" json:"database"`
-	Status      string    `json:"status"`
+	ID          string     `gorm:"primaryKey" json:"id"`
+	Name        string     `gorm:"not null" json:"name"`
+	Type        string     `gorm:"not null" json:"type"`
+	Host        string     `gorm:"not null" json:"host"`
+	Port        int        `gorm:"not null" json:"port"`
+	Username    string     `gorm:"not null" json:"username"`
+	Password    string     `gorm:"not null" json:"password"`
+	Database    string     `gorm:"not null" json:"database"`
+	Status      string     `json:"status"`
 	LastBackup  *time.Time `json:"lastBackup"`
-	BackupCount int       `json:"backupCount"`
-	Size        string    `json:"size"`
-	CreatedAt   time.Time `json:"createdAt"`
-	UpdatedAt   time.Time `json:"updatedAt"`
+	BackupCount int        `json:"backupCount"`
+	Size        string     `json:"size"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	UpdatedAt   time.Time  `json:"updatedAt"`
 }
 
 type BackupSchedule struct {
-	ID            string     `gorm:"primaryKey" json:"id"`
-	DatabaseID    string     `gorm:"not null;index" json:"databaseId"`
-	DatabaseName  string     `gorm:"not null" json:"databaseName"`
-	CronExpression string    `gorm:"not null" json:"cronExpression"`
-	Enabled       bool       `gorm:"default:true" json:"enabled"`
-	NextRun       *time.Time `json:"nextRun"`
-	LastRun       *time.Time `json:"lastRun"`
-	CreatedAt     time.Time  `json:"createdAt"`
-	UpdatedAt     time.Time  `json:"updatedAt"`
+	ID             string     `gorm:"primaryKey" json:"id"`
+	DatabaseID     string     `gorm:"not null;index" json:"databaseId"`
+	DatabaseName   string     `gorm:"not null" json:"databaseName"`
+	CronExpression string     `gorm:"not null" json:"cronExpression"`
+	Enabled        bool       `gorm:"default:true" json:"enabled"`
+	NextRun        *time.Time `json:"nextRun"`
+	LastRun        *time.Time `json:"lastRun"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	UpdatedAt      time.Time  `json:"updatedAt"`
 }
 
 type Backup struct {
@@ -65,4 +65,3 @@ type Alert struct {
 	Read         bool      `gorm:"default:false" json:"read"`
 	CreatedAt    time.Time `json:"timestamp"`
 }
-

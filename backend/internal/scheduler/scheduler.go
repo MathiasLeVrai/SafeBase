@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"log"
 	"safebase-backend/internal/backup"
 	"safebase-backend/internal/database"
 	"safebase-backend/internal/models"
@@ -10,9 +11,9 @@ import (
 )
 
 type Scheduler struct {
-	cron          *cron.Cron
-	BackupExec    *backup.BackupExecutor
-	scheduleJobs  map[string]cron.EntryID
+	cron         *cron.Cron
+	BackupExec   *backup.BackupExecutor
+	scheduleJobs map[string]cron.EntryID
 }
 
 func NewScheduler(backupDir string) *Scheduler {
@@ -107,19 +108,22 @@ func (s *Scheduler) UpdateSchedule(schedule models.BackupSchedule) {
 
 func (s *Scheduler) executeBackup(schedule models.BackupSchedule, db models.Database) {
 	backup, err := s.BackupExec.ExecuteBackup(db, schedule.ID)
+	database.DB.Create(&backup)
+
+	var dbModel models.Database
+	database.DB.First(&dbModel, "id = ?", db.ID)
 	if err != nil {
-		database.DB.Create(&backup)
+		log.Printf("Sauvegarde planifiée échouée pour %s : %v", db.Name, err)
+		dbModel.Status = "error"
+		database.DB.Save(&dbModel)
 		return
 	}
-
-	database.DB.Create(&backup)
 
 	now := time.Now()
 	database.UpdateScheduleLastRun(schedule.ID, now)
 	s.CalculateAndUpdateNextRun(schedule)
 
-	var dbModel models.Database
-	database.DB.First(&dbModel, "id = ?", db.ID)
+	dbModel.Status = "connected"
 	dbModel.LastBackup = &now
 	dbModel.BackupCount++
 	database.DB.Save(&dbModel)
@@ -153,4 +157,3 @@ func (s *Scheduler) CalculateAndUpdateNextRun(schedule models.BackupSchedule) {
 func (s *Scheduler) convertCronToStandard(expr string) string {
 	return expr
 }
-

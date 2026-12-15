@@ -1,6 +1,8 @@
 package api
 
 import (
+	"os"
+
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 )
@@ -17,8 +19,10 @@ func SetupRoutes(handler *Handler) *gin.Engine {
 	// Health check endpoint (no authentication)
 	r.GET("/health", func(c *gin.Context) {
 		c.JSON(200, gin.H{
-			"status": "ok",
-			"service": "safebase-backend",
+			"status":      "ok",
+			"service":     "safebase-backend",
+			"environment": envOr("APP_ENV", "development"),
+			"version":     envOr("APP_VERSION", "local"),
 		})
 	})
 
@@ -52,17 +56,25 @@ func SetupRoutes(handler *Handler) *gin.Engine {
 			protected.DELETE("/schedules/:id", handler.DeleteSchedule)
 			protected.POST("/schedules/:id/execute", handler.ExecuteSchedule)
 
-		protected.GET("/backups", handler.GetBackups)
-		protected.GET("/backups/:id", handler.GetBackup)
-		protected.POST("/backups/manual", handler.CreateManualBackup)
+			protected.GET("/backups", handler.GetBackups)
+			protected.GET("/backups/:id", handler.GetBackup)
+			protected.POST("/backups/manual", handler.CreateManualBackup)
 
-		protected.GET("/alerts", handler.GetAlerts)
-		protected.PUT("/alerts/:id/read", handler.MarkAlertAsRead)
-		protected.POST("/alerts/mark-all-read", handler.MarkAllAlertsAsRead)
-		protected.GET("/alerts/unread-count", handler.GetUnreadCount)
+			protected.GET("/alerts", handler.GetAlerts)
+			protected.PUT("/alerts/:id/read", handler.MarkAlertAsRead)
+			protected.POST("/alerts/mark-all-read", handler.MarkAllAlertsAsRead)
+			protected.GET("/alerts/unread-count", handler.GetUnreadCount)
+		}
 	}
-}
 
 	return r
 }
 
+// envOr lit une variable d'environnement avec une valeur par défaut.
+// APP_ENV et APP_VERSION sont injectées au build de l'image par la pipeline.
+func envOr(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}

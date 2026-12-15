@@ -37,8 +37,8 @@ type UserResponse struct {
 }
 
 type UpdateProfileRequest struct {
-	Name     string `json:"name" binding:"required"`
-	Email    string `json:"email" binding:"required,email"`
+	Name  string `json:"name" binding:"required"`
+	Email string `json:"email" binding:"required,email"`
 }
 
 type ChangePasswordRequest struct {
@@ -261,4 +261,3 @@ func generateToken(userID, email string) (string, error) {
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	return token.SignedString(jwtSecret)
 }
-

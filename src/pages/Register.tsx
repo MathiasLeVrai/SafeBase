@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { api, authToken } from '../services/api';
+import { api, authToken, getErrorMessage } from '../services/api';
 import { Database } from 'lucide-react';
 
 export default function Register() {
@@ -38,8 +38,8 @@ export default function Register() {
       });
       authToken.set(response.token);
       navigate('/');
-    } catch (err: any) {
-      setError(err.message || 'Registration failed');
+    } catch (err) {
+      setError(getErrorMessage(err, 'Registration failed'));
     } finally {
       setLoading(false);
     }

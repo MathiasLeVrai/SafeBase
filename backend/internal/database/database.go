@@ -58,4 +58,3 @@ func CreateAlert(alertType, title, message, databaseName string) error {
 	}
 	return DB.Create(&alert).Error
 }
-

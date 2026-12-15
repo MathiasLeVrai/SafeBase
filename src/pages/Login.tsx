@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { api, authToken } from '../services/api';
+import { api, authToken, getErrorMessage } from '../services/api';
 import { Database } from 'lucide-react';
 
 export default function Login() {
@@ -21,8 +21,8 @@ export default function Login() {
       const response = await api.auth.login(formData);
       authToken.set(response.token);
       navigate('/');
-    } catch (err: any) {
-      setError(err.message || 'Login failed');
+    } catch (err) {
+      setError(getErrorMessage(err, 'Login failed'));
     } finally {
       setLoading(false);
     }

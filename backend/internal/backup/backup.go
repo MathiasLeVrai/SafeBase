@@ -12,21 +12,19 @@ import (
 	"github.com/google/uuid"
 )
 
-func findCommand(cmd string) string {
-	possiblePaths := []string{
-		"/opt/homebrew/opt/mysql-client/bin/" + cmd,
-		"/usr/local/bin/" + cmd,
-		"/usr/bin/" + cmd,
-		cmd,
-	}
-
-	for _, path := range possiblePaths {
-		if _, err := exec.LookPath(path); err == nil {
-			return path
+// findCommand renvoie le premier binaire trouvé parmi les noms donnés.
+// Ex. findCommand("mariadb-dump", "mysqldump") : l'image Alpine fournit le
+// client MariaDB, où « mysqldump » n'est plus qu'un alias déprécié.
+func findCommand(names ...string) string {
+	dirs := []string{"/opt/homebrew/opt/mysql-client/bin/", "/usr/local/bin/", "/usr/bin/", ""}
+	for _, name := range names {
+		for _, dir := range dirs {
+			if path, err := exec.LookPath(dir + name); err == nil {
+				return path
+			}
 		}
 	}
-
-	return cmd
+	return names[len(names)-1]
 }
 
 type BackupExecutor struct {
@@ -96,15 +94,9 @@ func (be *BackupExecutor) backupMySQL(db models.Database) (string, error) {
 	env := os.Environ()
 	env = append(env, fmt.Sprintf("MYSQL_PWD=%s", db.Password))
 
-	mysqldumpPath := findCommand("mysqldump")
-	
-	host := db.Host
-	// In Docker, use service name directly; for localhost, convert to 127.0.0.1
-	if host == "localhost" {
-		host = "127.0.0.1"
-	}
-	// Note: In Docker Compose, use service name "mysql" instead of localhost
-	
+	mysqldumpPath := findCommand("mariadb-dump", "mysqldump")
+	host := normalizeHost(db.Host)
+
 	cmd := exec.Command(mysqldumpPath,
 		"-h", host,
 		"-P", fmt.Sprintf("%d", db.Port),
@@ -132,7 +124,7 @@ func (be *BackupExecutor) backupMySQL(db models.Database) (string, error) {
 	err = cmd.Run()
 	if err != nil {
 		os.Remove(filePath)
-		return "", fmt.Errorf("mysqldump failed: %v, stderr: %s", err, stderr.String())
+		return "", fmt.Errorf("sauvegarde MySQL échouée : %s", ExplainError(db, stderr.String()))
 	}
 
 	return filePath, nil
@@ -161,7 +153,7 @@ func (be *BackupExecutor) backupPostgreSQL(db models.Database) (string, error) {
 			"-f", containerPath,
 		)
 		dockerCmd.Stderr = &stderr
-		
+
 		if err := dockerCmd.Run(); err == nil {
 			// Docker exec succeeded, copy the file
 			cpCmd := exec.Command("docker", "cp", "safebase-postgres:"+containerPath, filePath)
@@ -176,11 +168,8 @@ func (be *BackupExecutor) backupPostgreSQL(db models.Database) (string, error) {
 
 	// Use pg_dump directly (works in Docker with service names like "postgresql" or external hosts)
 	pgDumpPath := findCommand("pg_dump")
-	host := db.Host
-	if host == "localhost" {
-		host = "127.0.0.1"
-	}
-	
+	host := normalizeHost(db.Host)
+
 	cmd = exec.Command(pgDumpPath,
 		"-h", host,
 		"-p", fmt.Sprintf("%d", db.Port),
@@ -195,9 +184,8 @@ func (be *BackupExecutor) backupPostgreSQL(db models.Database) (string, error) {
 	err := cmd.Run()
 	if err != nil {
 		os.Remove(filePath)
-		return "", fmt.Errorf("pg_dump failed: %v, stderr: %s", err, stderr.String())
+		return "", fmt.Errorf("sauvegarde PostgreSQL échouée : %s", ExplainError(db, stderr.String()))
 	}
 
 	return filePath, nil
 }
-

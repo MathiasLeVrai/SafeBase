@@ -1,154 +1,218 @@
+# Pipeline CI/CD de SafeBase
+#
+#   push sur main      -> tests -> images DEV  (:dev, :dev-<sha>)          -> notification
+#   tag vX.Y.Z         -> tests -> images PROD (:X.Y.Z, :X.Y, :prod, :latest) -> notification
+#
+# Si un test échoue, le build n'a pas lieu (needs) et la notification
+# Google Chat indique le job, l'étape et les lignes d'erreur.
 name: CI/CD Pipeline
 
 on:
   push:
-    branches:
-      - main
-    tags:
-      - "v*.*.*"
+    branches: [main]
+    tags: ["v*.*.*"]
+  workflow_dispatch: # relance manuelle depuis l'onglet Actions (pratique en soutenance)
+
+# Un nouveau push sur main annule l'exécution précédente encore en cours.
+# Les tags ne sont jamais annulés : une release doit aller au bout.
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+
+permissions:
+  contents: read
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME_FRONTEND: ${{ github.repository }}/frontend
-  IMAGE_NAME_BACKEND: ${{ github.repository }}/backend
 
 jobs:
+  # ---------------------------------------------------------------- 1. Tests
   test-frontend:
-    name: Tests Frontend
+    name: Tests frontend
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout code
+      - name: Récupération du code
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Installation de Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "18"
-          cache: "npm"
+          node-version: "20"
+          cache: npm
 
-      - name: Install dependencies
+      - name: Installation des dépendances
         run: npm ci
 
-      - name: Run linter
-        run: npm run lint || true
+      - name: Lint (ESLint, 0 warning toléré)
+        run: npm run lint
 
-      - name: Build frontend
+      - name: Tests unitaires (Vitest)
+        run: npm test
+
+      - name: Build (TypeScript + Vite)
         run: npm run build
 
   test-backend:
-    name: Tests Backend
+    name: Tests backend
     runs-on: ubuntu-latest
-
+    defaults:
+      run:
+        working-directory: backend
     steps:
-      - name: Checkout code
+      - name: Récupération du code
         uses: actions/checkout@v4
 
-      - name: Setup Go
+      - name: Installation de Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.24"
+          go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
 
-      - name: Install dependencies
-        working-directory: ./backend
-        run: go mod download
+      - name: Vérification du formatage (gofmt)
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::Fichiers Go mal formatés (lancer gofmt -w .) :"
+            echo "$unformatted"
+            exit 1
+          fi
 
-      - name: Run Go vet
-        working-directory: ./backend
+      - name: Analyse statique (go vet)
         run: go vet ./...
 
-      - name: Run tests
-        working-directory: ./backend
-        run: go test -v ./...
+      - name: Tests unitaires
+        run: go test -v -race -cover ./...
 
+  # ----------------------------------------------------- 2. Build & push Docker
   build-and-push:
-    name: Build & Push Docker
+    name: Build & push ${{ matrix.component }}
     runs-on: ubuntu-latest
     needs: [test-frontend, test-backend]
-    if: github.event_name == 'push'
     permissions:
       contents: read
-      packages: write
-
+      packages: write # push sur GHCR avec le GITHUB_TOKEN
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - component: frontend
+            context: .
+          - component: backend
+            context: ./backend
+    # Les tags publiés sont transmis au job de notification par un artefact :
+    # les outputs d'un job matriciel ne gardent que la dernière exécution.
     steps:
-      - name: Checkout code
+      - name: Récupération du code
         uses: actions/checkout@v4
 
-      - name: Login to GHCR
+      - name: Environnement cible (dev ou prod)
+        id: env
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "app_env=production" >> "$GITHUB_OUTPUT"
+            echo "app_version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "app_env=development" >> "$GITHUB_OUTPUT"
+            echo "app_version=dev-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Connexion à GHCR
         uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extract metadata (Frontend)
-        id: meta-frontend
+      - name: Calcul des tags de l'image
+        id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_FRONTEND }}
+          # metadata-action met le nom en minuscules (obligatoire pour GHCR)
+          images: ${{ env.REGISTRY }}/${{ github.repository }}/${{ matrix.component }}
+          flavor: latest=false
           tags: |
-            type=ref,event=branch
+            # Développement : push sur main
+            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/main' }}
+            type=sha,prefix=dev-,format=short,enable=${{ github.ref == 'refs/heads/main' }}
+            # Production : tag git vX.Y.Z
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=prod,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+          labels: |
+            org.opencontainers.image.title=safebase-${{ matrix.component }}
+            app.environment=${{ steps.env.outputs.app_env }}
 
-      - name: Extract metadata (Backend)
-        id: meta-backend
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_BACKEND }}
-          tags: |
-            type=ref,event=branch
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable={{is_default_branch}}
-
-      - name: Setup Docker Buildx
+      - name: Installation de Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build and push Frontend
-        uses: docker/build-push-action@v5
+      - name: Build et push de l'image
+        uses: docker/build-push-action@v6
         with:
-          context: .
-          file: ./Dockerfile
+          context: ${{ matrix.context }}
           push: true
-          tags: ${{ steps.meta-frontend.outputs.tags }}
-          labels: ${{ steps.meta-frontend.outputs.labels }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            APP_ENV=${{ steps.env.outputs.app_env }}
+            APP_VERSION=${{ steps.env.outputs.app_version }}
+          cache-from: type=gha,scope=${{ matrix.component }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.component }}
 
-      - name: Build and push Backend
-        uses: docker/build-push-action@v5
+      - name: Résumé
+        run: |
+          {
+            echo "### Image ${{ matrix.component }} (${{ steps.env.outputs.app_env }})"
+            echo '```'
+            echo "${{ steps.meta.outputs.tags }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "${{ steps.meta.outputs.tags }}" > "tags-${{ matrix.component }}.txt"
+
+      - name: Sauvegarde des tags pour la notification
+        uses: actions/upload-artifact@v4
         with:
-          context: ./backend
-          file: ./backend/Dockerfile
-          push: true
-          tags: ${{ steps.meta-backend.outputs.tags }}
-          labels: ${{ steps.meta-backend.outputs.labels }}
+          name: tags-${{ matrix.component }}
+          path: tags-${{ matrix.component }}.txt
+          retention-days: 1
 
+  # ------------------------------------------------------------ 3. Notification
   notify:
-    name: Notification
+    name: Notification Google Chat
     runs-on: ubuntu-latest
-    needs: [build-and-push]
-    if: always() && github.event_name == 'push'
-
+    needs: [test-frontend, test-backend, build-and-push]
+    if: always() # succès, échec ou annulation : on notifie toujours
+    permissions:
+      contents: read
+      actions: read # lecture des jobs et des logs pour expliquer un échec
     steps:
-      - name: Checkout code
+      - name: Récupération du code
         uses: actions/checkout@v4
 
-      - name: Send notification
+      - name: Récupération des tags publiés
+        if: needs.build-and-push.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: tags-*
+          merge-multiple: true
+
+      - name: Envoi de la notification
+        env:
+          GOOGLE_CHAT_WEBHOOK: ${{ secrets.GOOGLE_CHAT_WEBHOOK }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          ACTOR: ${{ github.event.head_commit.author.name || github.actor }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+          RESULT_TEST_FRONTEND: ${{ needs.test-frontend.result }}
+          RESULT_TEST_BACKEND: ${{ needs.test-backend.result }}
+          RESULT_BUILD: ${{ needs.build-and-push.result }}
         run: |
-          if [ "${{ needs.build-and-push.result }}" == "success" ]; then
-            STATUS=" SUCCÈS"
-            COLOR="green"
-          else
-            STATUS=" ÉCHEC"
-            COLOR="red"
-          fi
-
-          COMMIT_MSG=$(git log -1 --pretty=%B)
-          COMMIT_AUTHOR=$(git log -1 --pretty=%an)
-          COMMIT_SHA=$(git log -1 --pretty=%h)
-
-          curl -k -X POST "${{ secrets.GOOGLE_CHAT_WEBHOOK }}" \
-            -H "Content-Type: application/json" \
-            -d "{\"text\": \"$STATUS - SafeBase CI/CD\n\nCommit: $COMMIT_SHA\nAuteur: $COMMIT_AUTHOR\nMessage: $COMMIT_MSG\n\nVoir: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" || true
+          export IMAGE_TAGS="$(cat tags-*.txt 2>/dev/null || true)"
+          # Relance manuelle : pas de head_commit dans l'événement
+          export COMMIT_MESSAGE="${COMMIT_MESSAGE:-$(git log -1 --pretty=%B)}"
+          bash .github/scripts/notify-google-chat.sh

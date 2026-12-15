@@ -3,6 +3,7 @@ package api
 import (
 	"log"
 	"net/http"
+	"safebase-backend/internal/backup"
 	"safebase-backend/internal/database"
 	"safebase-backend/internal/models"
 	"safebase-backend/internal/scheduler"
@@ -11,6 +12,10 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
+
+// testConnection est une variable pour pouvoir la remplacer dans les tests
+// (pas besoin d'un vrai MySQL pour tester les handlers).
+var testConnection = backup.TestConnection
 
 type Handler struct {
 	scheduler *scheduler.Scheduler
@@ -43,6 +48,13 @@ func (h *Handler) CreateDatabase(c *gin.Context) {
 		return
 	}
 
+	// On refuse d'enregistrer une base injoignable : avant, elle était
+	// marquée « connected » sans test et l'erreur n'apparaissait qu'à la sauvegarde.
+	if err := testConnection(db); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Connexion impossible : " + err.Error()})
+		return
+	}
+
 	db.ID = uuid.New().String()
 	db.Status = "connected"
 	db.CreatedAt = time.Now()
@@ -68,7 +80,14 @@ func (h *Handler) UpdateDatabase(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	db.ID = id
 
+	if err := testConnection(db); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Connexion impossible : " + err.Error()})
+		return
+	}
+
+	db.Status = "connected"
 	db.UpdatedAt = time.Now()
 	database.DB.Save(&db)
 	c.JSON(http.StatusOK, db)
@@ -190,15 +209,17 @@ func (h *Handler) CreateManualBackup(c *gin.Context) {
 	}
 
 	backup, err := h.scheduler.BackupExec.ExecuteBackup(db, "")
+	backup.Type = "manual"
+	database.DB.Create(&backup) // l'échec est aussi gardé dans l'historique
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		db.Status = "error"
+		database.DB.Save(&db)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error(), "backup": backup})
 		return
 	}
 
-	backup.Type = "manual"
-	database.DB.Create(&backup)
-
 	now := time.Now()
+	db.Status = "connected"
 	db.LastBackup = &now
 	db.BackupCount++
 	database.DB.Save(&db)
@@ -227,10 +248,12 @@ func (h *Handler) ExecuteSchedule(c *gin.Context) {
 	}
 
 	backup, err := h.scheduler.BackupExec.ExecuteBackup(db, schedule.ID)
-	
+
 	if err != nil {
 		backup.Type = "scheduled"
 		database.DB.Create(&backup)
+		db.Status = "error"
+		database.DB.Save(&db)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error(), "backup": backup})
 		return
 	}
@@ -242,7 +265,7 @@ func (h *Handler) ExecuteSchedule(c *gin.Context) {
 
 	now := time.Now()
 	database.UpdateScheduleLastRun(schedule.ID, now)
-	
+
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
@@ -252,6 +275,7 @@ func (h *Handler) ExecuteSchedule(c *gin.Context) {
 		h.scheduler.CalculateAndUpdateNextRun(schedule)
 	}()
 
+	db.Status = "connected"
 	db.LastBackup = &now
 	db.BackupCount++
 	database.DB.Save(&db)
@@ -288,4 +312,3 @@ func (h *Handler) GetUnreadCount(c *gin.Context) {
 	database.DB.Model(&models.Alert{}).Where("read = ?", false).Count(&count)
 	c.JSON(http.StatusOK, gin.H{"count": count})
 }
-

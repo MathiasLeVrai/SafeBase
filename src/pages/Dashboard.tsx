@@ -10,14 +10,14 @@ import {
 } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { api } from '../services/api';
-import { Backup } from '../types';
+import type { Backup, BackupSchedule, Wire, Database as DatabaseModel } from '../types';
 import { format } from 'date-fns';
 
 export default function Dashboard() {
   const [loading, setLoading] = useState(true);
-  const [databases, setDatabases] = useState<any[]>([]);
+  const [databases, setDatabases] = useState<Wire<DatabaseModel>[]>([]);
   const [backups, setBackups] = useState<Backup[]>([]);
-  const [schedules, setSchedules] = useState<any[]>([]);
+  const [schedules, setSchedules] = useState<BackupSchedule[]>([]);
 
   useEffect(() => {
     loadDashboardData();
@@ -34,15 +34,16 @@ export default function Dashboard() {
 
       setDatabases(dbsData);
       
-      const formattedBackups: Backup[] = backupsData.map((backup: any) => ({
+      const formattedBackups: Backup[] = backupsData.map((backup) => ({
         ...backup,
         createdAt: new Date(backup.createdAt),
       }));
       setBackups(formattedBackups);
 
-      const formattedSchedules: any[] = schedulesData.map((schedule: any) => ({
+      const formattedSchedules: BackupSchedule[] = schedulesData.map((schedule) => ({
         ...schedule,
         nextRun: schedule.nextRun ? new Date(schedule.nextRun) : undefined,
+        lastRun: schedule.lastRun ? new Date(schedule.lastRun) : undefined,
       }));
       setSchedules(formattedSchedules);
     } catch (error) {

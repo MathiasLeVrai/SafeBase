@@ -36,6 +36,10 @@ export default function Sidebar({ isOpen }: SidebarProps) {
           <div>
             <h1 className="text-xl font-bold text-gray-900">SafeBase</h1>
             <p className="text-xs text-gray-500">Backup Manager</p>
+            {/* Version injectée au build par la pipeline : permet de voir en un coup d'œil quelle image tourne */}
+            <p className="text-[10px] text-gray-400" title={`Environnement : ${import.meta.env.VITE_APP_ENV ?? 'development'}`}>
+              {import.meta.env.VITE_APP_ENV === 'production' ? 'prod' : 'dev'} · {import.meta.env.VITE_APP_VERSION ?? 'local'}
+            </p>
           </div>
         </div>
 

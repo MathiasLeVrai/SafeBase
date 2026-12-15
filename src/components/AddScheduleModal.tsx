@@ -38,7 +38,7 @@ export default function AddScheduleModal({ onClose, onSuccess }: AddScheduleModa
   const loadDatabases = async () => {
     try {
       const data = await api.databases.getAll();
-      setDatabases(data.map((db: any) => ({ id: db.id, name: db.name })));
+      setDatabases(data.map((db) => ({ id: db.id, name: db.name })));
     } catch (error) {
       console.error('Error loading databases:', error);
     }

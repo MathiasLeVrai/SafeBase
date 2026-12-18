@@ -98,8 +98,6 @@ jobs:
             context: .
           - component: backend
             context: ./backend
-    # Les tags publiés sont transmis au job de notification par un artefact :
-    # les outputs d'un job matriciel ne gardent que la dernière exécution.
     steps:
       - name: Récupération du code
         uses: actions/checkout@v4

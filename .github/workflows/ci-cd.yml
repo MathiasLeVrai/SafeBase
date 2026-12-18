@@ -11,10 +11,9 @@ on:
   push:
     branches: [main]
     tags: ["v*.*.*"]
-  workflow_dispatch: # relance manuelle depuis l'onglet Actions (pratique en soutenance)
+  workflow_dispatch: # relance manuelle depuis l'onglet Actions
 
 # Un nouveau push sur main annule l'exécution précédente encore en cours.
-# Les tags ne sont jamais annulés : une release doit aller au bout.
 concurrency:
   group: ci-cd-${{ github.ref }}
   cancel-in-progress: ${{ github.ref_type == 'branch' }}
@@ -181,7 +180,7 @@ jobs:
     name: Notification Google Chat
     runs-on: ubuntu-latest
     needs: [test-frontend, test-backend, build-and-push]
-    if: always() # succès, échec ou annulation : on notifie toujours
+    if: always() # on notifie toujours
     permissions:
       contents: read
       actions: read # lecture des jobs et des logs pour expliquer un échec
